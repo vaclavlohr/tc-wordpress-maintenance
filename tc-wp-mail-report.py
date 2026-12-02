@@ -52,6 +52,48 @@ def entries(state, kind, is_check):
                 result.append((kind, name, old, new))
     return result
 
+# WP-CLI emits one 'Updating Language translation for Name Version'
+# followed by 'Translation updated successfully.' for each successful pack.
+TRANSLATION_START = re.compile(
+    r"^Updating\s+['\u2018\u201c](?P<language>.+?)['\u2019\u201d]\s+translation\s+for\s+"
+    r"(?P<component>.+?)\s+(?P<version>[0-9][0-9A-Za-z._+-]*?)\.{3}\s*$",
+    re.IGNORECASE,
+)
+TRANSLATION_SECTION = re.compile(r"^=== Translation updates: (core|plugin|theme) ===$")
+
+
+def updated_translation_entries(state):
+    """Return (kind, component, language, release_version) for confirmed updates."""
+    kind = "unknown"
+    candidate = None
+    output = []
+    seen = set()
+    for raw in file_text(state / "translations.log").splitlines():
+        line = re.sub(r"\x1b\[[0-9;]*[a-zA-Z]", "", raw).strip()
+        marker = TRANSLATION_SECTION.match(line)
+        if marker:
+            kind = marker.group(1)
+            candidate = None
+            continue
+        start = TRANSLATION_START.match(line)
+        if start:
+            candidate = (
+                kind,
+                start.group("component"),
+                start.group("language"),
+                start.group("version"),
+            )
+            continue
+        if line.casefold() == "translation updated successfully.":
+            if candidate and candidate not in seen:
+                output.append(candidate)
+                seen.add(candidate)
+            candidate = None
+        elif line.startswith(("Error:", "Warning:")):
+            candidate = None
+    return output
+
+
 def send(subject, plain, rich):
     msg = EmailMessage()
     msg["To"] = ", ".join(TO)
@@ -118,8 +160,33 @@ def main():
                + "<tr style='background:#f1f5f9;text-align:left;'>"
                + "<th style='padding:12px;'>Typ</th><th style='padding:12px;'>Součást</th>"
                + "<th style='padding:12px;'>Verze</th></tr>" + tr + "</table>") if rows else ""
-    if a.translations:
-        changes += "<p>🌐 <strong>Překlady:</strong> aktualizováno {} jazykových balíčků.</p>".format(a.translations)
+    # Each successfully updated translation gets its own item, like plugin updates.
+    translations = updated_translation_entries(state) if not check and not a.mail_test else []
+    if translations:
+        translation_labels = {"core": "WordPress", "plugin": "Plugin", "theme": "Šablona"}
+        translation_rows = "".join(
+            "<tr><td style='padding:12px;border-bottom:1px solid #e2e8f0;'>{}</td>"
+            "<td style='padding:12px;border-bottom:1px solid #e2e8f0;'>{}</td>"
+            "<td style='padding:12px;border-bottom:1px solid #e2e8f0;'>{}</td>"
+            "<td style='padding:12px;border-bottom:1px solid #e2e8f0;'>{}</td></tr>".format(
+                esc(translation_labels.get(kind, "Překlad")), esc(component),
+                esc(language), esc(version)
+            ) for kind, component, language, version in translations
+        )
+        changes += (
+            "<h2 style='font-size:17px;margin-top:26px;'>🌐 Aktualizované překlady</h2>"
+            "<table style='width:100%;border-collapse:collapse;font-size:14px;'>"
+            "<tr style='background:#f1f5f9;text-align:left;'>"
+            "<th style='padding:12px;'>Typ</th><th style='padding:12px;'>Součást</th>"
+            "<th style='padding:12px;'>Jazyk</th><th style='padding:12px;'>Verze součásti</th>"
+            "</tr>" + translation_rows + "</table>"
+        )
+    elif a.translations and not check:
+        # Never invent names when WP-CLI has not provided identifying lines.
+        changes += (
+            "<p>🌐 Překlady byly aktualizovány, ale jejich názvy se nepodařilo "
+            "získat z výstupu WP-CLI. Podrobnosti jsou v protokolu.</p>"
+        )
     if not changes:
         changes = "<p style='color:#64748b;'>Podrobnosti jsou zaznamenány v protokolu na serveru.</p>"
     notes = ""
@@ -180,8 +247,16 @@ Automatická zpráva správce webu Testovacího centra PEF.</div></div></body></
         changes=changes, notes=notes, meta=meta, signature=signature_html
     )
     plain_rows = "\n".join("{} {}: {} → {}".format(pretty.get(k,k), n, old, new) for k,n,old,new in rows)
-    plain = "{}\n\n{}\n\n{}\nPřeklady: {}\n\nWeb: {}\nVýsledek: {}\nČas: {}\nZáloha: {}\nProtokol: {}\n".format(
-        title, introduction, plain_rows, a.translations, HOST, outcome, stamp,
+    translation_details = "\n".join(
+        "Překlad – {}: {} ({}, verze součásti {})".format(
+            {"core": "WordPress", "plugin": "plugin", "theme": "šablona"}.get(kind, "součást"),
+            component, language, version
+        ) for kind, component, language, version in translations
+    )
+    if a.translations and not translations and not check:
+        translation_details = "Překlady byly aktualizovány; názvy jsou dostupné v protokolu."
+    plain = "{}\n\n{}\n\n{}\n{}\n\nWeb: {}\nVýsledek: {}\nČas: {}\nZáloha: {}\nProtokol: {}\n".format(
+        title, introduction, plain_rows, translation_details, HOST, outcome, stamp,
         a.backup or "nevytvářena", a.log
     )
     if a.sensitive:

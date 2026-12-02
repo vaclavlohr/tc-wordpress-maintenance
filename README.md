@@ -64,3 +64,32 @@ Redis Object Cache musí zůstat vypnutá (`WP_REDIS_DISABLED=true`, žádný ak
 - Po aktualizaci Wordfence / SoSeRe ručně ověřte přihlášení s 2FA a personalizaci.
 
 V případě zpřístupnění repozitáře veřejnosti jde o zdrojový kód, **nikoli** o úplnou produkční konfiguraci serveru.
+
+
+## Podrobný přehled aktualizovaných překladů
+
+Report vypisuje každý úspěšně aktualizovaný jazykový balíček zvlášť, s typem
+(jádro/plugin/šablona), názvem součásti, jazykem a verzí součásti, kterou
+WP-CLI uvedlo ve výpisu. Například Elementor – English (UK) – 4.4.1.
+
+Pozor: **číslo verze patří překládané součásti** (pluginu, šabloně či
+jádru), nikoliv nutně samostatné revizi jazykového souboru. Původní verze
+překladu z dostupného logu nevyplývá a není proto uváděna.
+
+Údaje vznikají pouze z hlášení WP-CLI následovaných potvrzením úspěšné
+aktualizace. V případě neúplného výpisu se nevymýšlejí chybějící údaje;
+report odkáže na kompletní protokol.
+
+Zdrojovým souborem přehledu je dočasný `translations.log`, generovaný
+při každém běhu, s oddělenými částmi core/plugin/theme. Tento soubor se
+po odeslání reportu odstraní; úplný terminálový protokol zůstává na serveru.
+
+### Verze 1.3.0 – 2. 12. 2026
+
+- Každý úspěšně aktualizovaný překlad je v HTML i textové zprávě vypsán
+  samostatně (typ, součást, jazyk a cílová verze součásti).
+- Zpráva už nezobrazuje samotný souhrnný počet jazykových balíčků.
+- Zachován pracovní podpis, kontakty a `Reply-To` z posledního vydání.
+- Zahrnuty předchozí opravy chybových hlášení a proměnné `SENDMAIL`.
+- Historická retence záloh i pravidlo „bez aktualizací bez e-mailu“ zůstávají
+  beze změny.

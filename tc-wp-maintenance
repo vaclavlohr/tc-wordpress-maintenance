@@ -310,8 +310,12 @@ done
 wp theme update --all
 # Record real translation updates for the human-readable report.
 : > "$STATE_DIR/translations.log"
+# Mark type boundaries so the mail can distinguish core/plugin/theme translations.
+echo '=== Translation updates: core ===' | tee -a "$STATE_DIR/translations.log"
 wp language core update 2>&1 | tee -a "$STATE_DIR/translations.log"
+echo '=== Translation updates: plugin ===' | tee -a "$STATE_DIR/translations.log"
 wp language plugin update --all 2>&1 | tee -a "$STATE_DIR/translations.log"
+echo '=== Translation updates: theme ===' | tee -a "$STATE_DIR/translations.log"
 wp language theme update --all 2>&1 | tee -a "$STATE_DIR/translations.log"
 TRANSLATIONS_UPDATED="$(grep -ci 'Translation updated successfully' "$STATE_DIR/translations.log" || true)"
 systemctl reload php-fpm
