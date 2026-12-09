@@ -36,6 +36,73 @@ def objects(path):
 def esc(x):
     return html.escape(str(x), quote=True)
 
+
+def read_dict(path):
+    try:
+        value = json.loads(file_text(path))
+        return value if isinstance(value, dict) else {}
+    except (ValueError, TypeError):
+        return {}
+
+
+def backup_report(state, is_test=False):
+    """Human-readable backup and disk usage summary for HTML and plain mail."""
+    if is_test:
+        return "", ""
+    compression = read_dict(state / "backup-report.json")
+    retention = read_dict(state / "retention-report.json")
+    usage = read_dict(state / "storage-report.json")
+    warnings = file_text(state / "backup-warnings.log").strip().splitlines()
+    if compression.get("error"):
+        warnings.append(compression["error"])
+    rows = []
+    if compression:
+        status = {
+            "compressed": "Úspěšně komprimováno",
+            "already_archived": "Archiv již existuje a byl ověřen",
+            "failed": "Komprese selhala; původní adresář byl zachován",
+            "dry_run": "Pouze simulace",
+        }.get(compression.get("status"), compression.get("status", "Neznámý"))
+        rows.append(("Výsledek komprese", status))
+        if compression.get("original_mib") is not None:
+            rows.append(("Původní velikost zálohy", "{} MiB".format(compression["original_mib"])))
+        if compression.get("archive_mib") is not None:
+            rows.append(("Velikost archivu", "{} MiB".format(compression["archive_mib"])))
+        if compression.get("saved_mib") is not None:
+            rows.append(("Úspora", "{} MiB ({} %)".format(
+                compression["saved_mib"], compression.get("saving_percent", 0))))
+    if retention:
+        rows.append(("Uchovávané zálohy", str(retention.get("retained", "–"))))
+        rows.append(("Odstraněné zálohy", str(retention.get("removed", "–"))))
+    if usage:
+        rows.append(("Velikost všech údržbových záloh", "{} MiB".format(usage.get("total_mib", "–"))))
+        rows.append(("Zaplnění kořenového svazku", "{} %".format(usage.get("root_used_percent", "–"))))
+        rows.append(("Volné místo na kořenovém svazku", "{} GiB".format(usage.get("root_available_gib", "–"))))
+    if not rows and not warnings:
+        return "", ""
+    rich_rows = "".join(
+        "<tr><td style='padding:9px 12px;border-bottom:1px solid #e2e8f0;color:#475569;'>{}</td>"
+        "<td style='padding:9px 12px;border-bottom:1px solid #e2e8f0;'>{}</td></tr>".format(
+            esc(key), esc(value)
+        ) for key, value in rows
+    )
+    rich = (
+        "<h2 style='font-size:17px;margin-top:26px;'>💾 Zálohy a kapacita disku</h2>"
+        "<table style='width:100%;border-collapse:collapse;font-size:13px;'>"
+        + rich_rows + "</table>"
+    )
+    if warnings:
+        rich += "<div style='padding:12px;background:#fff7ed;border-left:3px solid #d97706;'>"
+        rich += "<strong>Varování:</strong><ul>" + "".join(
+            "<li>{}</li>".format(esc(msg[:1000])) for msg in dict.fromkeys(warnings)
+        ) + "</ul></div>"
+    plain = "Zálohy a disk:\n" + "\n".join(
+        "{}: {}".format(k, v) for k, v in rows
+    ) + "\n"
+    if warnings:
+        plain += "\nVarování:\n" + "\n".join("- {}".format(msg) for msg in dict.fromkeys(warnings)) + "\n"
+    return rich, plain
+
 def entries(state, kind, is_check):
     before = {x.get("name"): x for x in objects(state / (kind + "-before.json"))}
     after = {x.get("name"): x for x in objects(state / (kind + "-after.json"))}
@@ -106,7 +173,7 @@ def send(subject, plain, rich):
 
 def main():
     p = argparse.ArgumentParser()
-    for opt in ("updated", "pending", "translations", "sensitive", "rollback", "rollback-failed", "result"):
+    for opt in ("updated", "pending", "translations", "sensitive", "rollback", "rollback-failed", "result", "backup-warning"):
         p.add_argument("--" + opt, type=int, default=0)
     for opt in ("mode", "start", "end", "log", "backup", "state"):
         p.add_argument("--" + opt, default="")
@@ -139,6 +206,11 @@ def main():
         introduction = "Dostupné aktualizace byly nainstalovány. Kontroly webu proběhly úspěšně."
         outcome = "ÚSPĚCH"
         rows = entries(state, "plugins", False) + entries(state, "themes", False)
+    if a.backup_warning and not a.result and not a.mail_test:
+        title = ("Aktualizace proběhla, ale zálohování vyžaduje pozornost"
+                 if a.updated else "Údržba záloh vyžaduje pozornost")
+        introduction = "WordPress zůstává funkční. Při správě záloh nastalo varování; podrobnosti níže."
+        outcome = "VAROVÁNÍ"
     if not a.mail_test:
         cb = file_text(state / "core-before").strip()
         ca = file_text(state / "core-after").strip()
@@ -189,6 +261,8 @@ def main():
         )
     if not changes:
         changes = "<p style='color:#64748b;'>Podrobnosti jsou zaznamenány v protokolu na serveru.</p>"
+    backup_html, backup_plain = backup_report(state, is_test=a.mail_test)
+    changes += backup_html
     notes = ""
     if a.sensitive:
         notes += ("<p style='background:#fff7ed;padding:14px;border-left:4px solid #d97706;'>"
@@ -228,7 +302,7 @@ def main():
         esc(CONTACT_EMAIL), esc(CONTACT_EMAIL),
         esc(CONTACT_OFFICE_PHONE), esc(CONTACT_MOBILE_PHONE)
     )
-    accent = "#b91c1c" if a.result else "#2563eb" if check else "#047857"
+    accent = "#b91c1c" if a.result else "#b45309" if a.backup_warning else "#2563eb" if check else "#047857"
     rich = """<!doctype html><html lang="cs"><head><meta charset="utf-8"></head>
 <body style="margin:0;background:#f3f6fb;font-family:Arial,Helvetica,sans-serif;color:#243044;">
 <div style="max-width:670px;margin:30px auto;background:white;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;">
@@ -259,6 +333,7 @@ Automatická zpráva správce webu Testovacího centra PEF.</div></div></body></
         title, introduction, plain_rows, translation_details, HOST, outcome, stamp,
         a.backup or "nevytvářena", a.log
     )
+    plain += "\n" + backup_plain
     if a.sensitive:
         plain += "\nOVĚŘIT: přihlášení s 2FA a personalizaci SoSeRe.\n"
     if a.result:
