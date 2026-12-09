@@ -7,6 +7,8 @@ Requires the same maintenance lock as migration; the updater holds it.
 """
 import argparse
 import calendar
+import fcntl
+import os
 import datetime as dt
 import json
 import re
@@ -101,8 +103,18 @@ def main(argv=None):
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--report")
     p.add_argument("--protect", help="Snapshot ID which may not be pruned")
+    p.add_argument("--lock-file", default="/run/lock/tc-wp-maintenance.lock")
+    p.add_argument("--already-locked", action="store_true",
+                   help="INTERNAL: calling maintenance process already holds the lock")
     args = p.parse_args(argv)
+    lock_fd = None
     try:
+        if not args.already_locked:
+            lock_fd = os.open(args.lock_file, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+            try:
+                fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                raise ValueError("WordPress maintenance/migration is currently running")
         if args.protect and not IDENT.fullmatch(args.protect):
             raise ValueError("Invalid protected snapshot ID")
         result = prune(args.root, dry_run=args.dry_run, protect=args.protect)
@@ -112,6 +124,9 @@ def main(argv=None):
     except (ValueError, OSError) as exc:
         print("ERROR: Backup retention failed: {}".format(exc), file=sys.stderr)
         return 2
+    finally:
+        if lock_fd is not None:
+            os.close(lock_fd)
     return 0
 
 
