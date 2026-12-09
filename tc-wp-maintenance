@@ -136,7 +136,7 @@ finish() {
     # Housekeeping failures NEVER trigger a production rollback.
     if [[ "$MODE" == '--run' ]] && (( SNAP_READY == 1 )) && [[ -d "$SNAP" ]]; then
         echo '=== Compress verified WordPress backup ==='
-        python3 "$BACKUP_TOOL" compress --root "$BACKUP_ROOT" --snapshot "$RUN_ID" \
+        python3 "$BACKUP_TOOL" compress --already-locked --root "$BACKUP_ROOT" --snapshot "$RUN_ID" \
             --report "$STATE_DIR/backup-report.json"
         if (( $? != 0 )); then
             BACKUP_WARNING=1
