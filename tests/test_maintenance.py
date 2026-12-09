@@ -132,9 +132,13 @@ class MaintenanceTests(unittest.TestCase):
             p = Path(tmp)
             stamp = date.today().strftime("%Y%m%d")
             for i in range(12):
-                (p / f"{stamp}-040000-{1000+i}").mkdir()
+                item = p / f"{stamp}-040000-{1000+i}"
+                (item / "files").mkdir(parents=True)
+                (item / "wordpress.sql").write_text("SELECT 1;")
             older = date.today().replace(year=date.today().year - 1)
-            (p / f"{older.strftime('%Y%m%d')}-030000-13").mkdir()
+            old_item = p / f"{older.strftime('%Y%m%d')}-030000-13"
+            (old_item / "files").mkdir(parents=True)
+            (old_item / "wordpress.sql").write_text("SELECT 1;")
             (p / "other-snapshot").mkdir()
             self.assertEqual(mod.main([tmp, "--lock-file", str(Path(tmp) / ".flock")]), 0)
             candidates = [n for n in p.iterdir() if n.name.startswith(stamp)]
