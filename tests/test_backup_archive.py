@@ -220,7 +220,9 @@ class BackupArchiveTests(unittest.TestCase):
     def test_retention_deduplicates_directory_and_archive(self):
         (self.root / (SNAP + ".tar.gz")).write_bytes(b"temporary example")
         for i in range(10):
-            (self.root / "20261207-040000-{}".format(1000+i)).mkdir()
+            item = self.root / "20261207-040000-{}".format(1000+i)
+            (item / "files").mkdir(parents=True)
+            (item / "wordpress.sql").write_text("SELECT 1;")
         (self.root / "unrelated.txt").write_text("keep")
         (self.root / "20261206-040000-1900").symlink_to(self.snapshot, target_is_directory=True)
         (self.root / ".20261209-001122-1.tar.gz.part.444").write_bytes(b"keep")
@@ -235,8 +237,10 @@ class BackupArchiveTests(unittest.TestCase):
 
     def test_retention_removes_old_snapshot_formats(self):
         old = "20260101-040000-800"
-        (self.root / old).mkdir()
-        (self.root / (old + ".tar.gz")).write_bytes(b"old")
+        (self.root / old / "files").mkdir(parents=True)
+        (self.root / old / "wordpress.sql").write_text("SELECT 1;")
+        subprocess.run(["tar", "-czf", str(self.root / (old + ".tar.gz")),
+                        "-C", str(self.root), old], check=True)
         result = self.retention.prune(self.root, today=dt.date(2026, 12, 9))
         self.assertEqual(result["removed"], 1)
         self.assertFalse((self.root / old).exists())
@@ -245,13 +249,29 @@ class BackupArchiveTests(unittest.TestCase):
 
     def test_retention_dry_run_and_repeated_run(self):
         old = self.root / "20250101-040000-321"
-        old.mkdir()
+        (old / "files").mkdir(parents=True)
+        (old / "wordpress.sql").write_text("SELECT 1;")
         result = self.retention.prune(self.root, dry_run=True, today=dt.date(2026, 12, 9))
         self.assertEqual(result["removed"], 1)
         self.assertTrue(old.exists())
         self.retention.prune(self.root, today=dt.date(2026, 12, 9))
         second = self.retention.prune(self.root, today=dt.date(2026, 12, 9))
         self.assertEqual(second["removed"], 0)
+
+    def test_retention_ignores_unrelated_timestamp_like_directory(self):
+        innocent = self.root / "20250101-040000-999"
+        innocent.mkdir()
+        (innocent / "notes.txt").write_text("do not delete")
+        result = self.retention.prune(self.root, today=dt.date(2026, 12, 9))
+        self.assertEqual(result["removed"], 0)
+        self.assertEqual((innocent / "notes.txt").read_text(), "do not delete")
+
+    def test_retention_does_not_remove_corrupt_expired_archive(self):
+        damaged = self.root / "20250101-040000-999.tar.gz"
+        damaged.write_bytes(b"not-a-gzip")
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.retention.prune(self.root, today=dt.date(2026, 12, 9))
+        self.assertTrue(damaged.is_file())
 
     def test_migration_sequential_repeat_and_dry_run(self):
         dry_result = self.migration.migrate(self.root, dry_run=True, margin_mib=0,
