@@ -10,7 +10,7 @@ DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 echo "Deploying source files from: $DIR"
 bash "$DIR/install.sh"
 echo
-echo 'Running read-only verification; this also sends a report to both e-mail addresses:'
+echo 'Running read-only verification (e-mail only for pending updates or errors):'
 /usr/local/sbin/tc-wp-maintenance --check
 echo
 echo 'Deployment completed. Existing timer was not enabled or disabled.'
