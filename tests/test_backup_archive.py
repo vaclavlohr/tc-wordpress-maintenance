@@ -144,6 +144,54 @@ class BackupArchiveTests(unittest.TestCase):
         self.assertTrue(self.snapshot.is_dir())
         self.assertFalse(list(self.root.glob(".*.part.*")))
 
+    def test_final_integrity_failure_preserves_source_even_after_rename(self):
+        real_verify = self.backup.verify
+        def fail_final(path, *args, **kwargs):
+            if kwargs.get("compare"):
+                raise self.backup.BackupError("simulated post-rename verification failure")
+            return real_verify(path, *args, **kwargs)
+        report = Path(self.temp.name) / "report.json"
+        with mock.patch.object(self.backup, "verify", side_effect=fail_final):
+            with self.assertRaises(self.backup.BackupError):
+                self.compress(report_path=report)
+        self.assertTrue(self.snapshot.is_dir())
+        self.assertTrue((self.root / (SNAP + ".tar.gz")).is_file())
+        self.assertEqual(json.loads(report.read_text())["status"], "archived_cleanup_failed")
+
+    def test_unrelated_or_incomplete_archive_never_replaces_original(self):
+        archive = self.root / (SNAP + ".tar.gz")
+        subprocess.run(["tar", "-czf", str(archive), "-C", str(self.root),
+                        SNAP + "/wordpress.sql"], check=True)
+        with self.assertRaises(self.backup.BackupError):
+            self.compress()
+        self.assertTrue(self.snapshot.is_dir())
+        self.assertTrue(archive.is_file())
+
+    def test_email_includes_backup_metrics_and_warnings(self):
+        mod = load("tc-wp-mail-report.py", "backup_mail_metrics")
+        state = Path(self.temp.name) / "email-state"
+        state.mkdir()
+        (state / "backup-report.json").write_text(json.dumps({
+            "status": "compressed", "original_mib": 440, "archive_mib": 100,
+            "saved_mib": 340, "saving_percent": 77.3
+        }))
+        (state / "retention-report.json").write_text(json.dumps({
+            "retained": 10, "removed": 2
+        }))
+        (state / "storage-report.json").write_text(json.dumps({
+            "total_mib": 1030, "root_used_percent": 62,
+            "root_available_gib": 18.5
+        }))
+        rich, plain = mod.backup_report(state)
+        for expected in ("440 MiB", "100 MiB", "340 MiB", "77.3 %", "1030 MiB",
+                         "62 %", "18.5 GiB", "Uchovávané zálohy", "Odstraněné zálohy"):
+            self.assertIn(expected, rich)
+            self.assertIn(expected, plain)
+        (state / "backup-warnings.log").write_text("Simulated compression warning\n")
+        rich, plain = mod.backup_report(state)
+        self.assertIn("Simulated compression warning", rich)
+        self.assertIn("Simulated compression warning", plain)
+
     def test_double_run_is_idempotent(self):
         self.compress()
         result = self.compress()
