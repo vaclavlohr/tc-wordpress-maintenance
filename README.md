@@ -12,7 +12,9 @@ E-mail se odesílá **jen při skutečně provedené aktualizaci, při nalezení
 
 - `tc-wp-maintenance` – hlavní aktualizační nástroj, zálohy, kontroly, rollback a pošta.
 - `tc-wp-mail-report.py` – lidsky čitelná HTML a textová verze reportu (změněné verze, překlady, výsledek, upozornění 2FA).
-- `tc-wp-prune-backups.py` – automatická retence: **nejvýše 10 posledních záloh, maximální stáří šest kalendářních měsíců**; splněny musí být obě podmínky.
+- `tc-wp-prune-backups.py` – retence **nejvýše 10 unikátních snapshotů a šest kalendářních měsíců**, podporuje adresáře i `.tar.gz` (dvojice se počítá pouze jednou).
+- `tc-wp-backup.py` – ověřená komprese `.tar.gz`, kontrola integrity, obnova do nového stagingu a statistika obsazení disku.
+- `tc-wp-migrate-backups.py` – samostatná sekvenční migrace starých záloh, včetně režimu `--dry-run` a sdíleného zámku.
 - `tc-wp-maintenance.service` a `.timer` – denní spouštění systemd kolem 04:35 (s náhodným posunem nejvýše 10 minut).
 - `install.sh` – instalace souborů a záloha předešlé verze, bez automatické změny stavu timeru.
 - `update-server.sh` – nasazení a následný `--check`.
@@ -34,7 +36,7 @@ Další aktualizace:
 bash /home/lohr/tc-wordpress-maintenance/update-from-github.sh
 ```
 
-Skript `update-server.sh` provede pouze nasazení souborů a `--check`. Při aktualizaci jsou zálohovány také dosavadní verze Python pomocných skriptů. **Nespouští ostré aktualizace ani automaticky nepřepíná timery.**
+Skript `update-server.sh` provede pouze nasazení souborů a `--check`; historické zálohy automaticky nemigruje. Při aktualizaci jsou zálohovány také dosavadní verze Python pomocných skriptů. **Nespouští ostré aktualizace ani automaticky nepřepíná timery.**
 
 ## Ovládání
 
@@ -93,3 +95,13 @@ po odeslání reportu odstraní; úplný terminálový protokol zůstává na se
 - Zahrnuty předchozí opravy chybových hlášení a proměnné `SENDMAIL`.
 - Historická retence záloh i pravidlo „bez aktualizací bez e-mailu“ zůstávají
   beze změny.
+
+## Novinka 1.4.0: komprese, migrace a obnova záloh (prosinec 2026)
+
+Nově se snapshot po dokončení aktualizace **a případného rollbacku** bezpečně komprimuje do `.tar.gz`. Ověřuje se úplnost archivu oproti původnímu adresáři, teprve poté se původní záloha odstraní. GNU tar ukládá vlastníky, souborová oprávnění, hardlinky, symlinky, ACL, xattrs i SELinux kontexty. Komprese běží s nízkou prioritou CPU a I/O. Při chybě zůstává původní záloha a úspěšná aktualizace se nevrací zpět.
+
+Retence pracuje s oběma formáty záloh a se shodně pojmenovanými kopiemi jako s jedním snapshotem. Nový e-mail doplňuje velikosti, úsporu místa, počet uchovaných/odstraněných záloh, kapacitu disku a případná varování.
+
+**Úplný provozní postup** včetně nasazení z Gitu, kontrol, simulace i skutečné migrace, ověření všech archivů a bezpečné obnovy: [BACKUP_OPERATIONS.md](BACKUP_OPERATIONS.md).
+
+**Důležité:** Produkční server se z GitHubu sám nemění. Migraci existujících záloh je nutné spustit ručně; instalátor ani plánovač ji automaticky nespouštějí. Před nasazením zachovejte nezávislou zálohu mimo tento svazek.
