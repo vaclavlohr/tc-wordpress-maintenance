@@ -6,6 +6,15 @@ DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 for f in tc-wp-maintenance install.sh update-server.sh update-from-github.sh; do
     bash -n "$DIR/$f"
 done
+# Installer must not replace scripts while maintenance or migration is running.
+exec 9>/run/lock/tc-wp-maintenance.lock
+flock -n 9 || { echo 'ERROR: WordPress maintenance/migration is currently running.' >&2; exit 1; }
+for command in python3 tar gzip ionice nice flock; do
+    command -v "$command" >/dev/null 2>&1 || {
+        echo "ERROR: Missing dependency: $command" >&2
+        exit 1
+    }
+done
 if systemctl is-active --quiet tc-wp-maintenance.service; then
     echo 'ERROR: Maintenance service is currently running. Try again after completion.' >&2
     exit 1
@@ -19,8 +28,9 @@ for file in /usr/local/sbin/tc-wp-maintenance \
     [[ -f "$file" ]] && cp -a -- "$file" "$SAFE_DIR/"
 done
 # Python helper scripts are part of the same deployment and do not contain secrets.
-python3 -m py_compile "$DIR/tc-wp-mail-report.py" "$DIR/tc-wp-prune-backups.py"
-for script in tc-wp-mail-report.py tc-wp-prune-backups.py; do
+python3 -m py_compile "$DIR/tc-wp-mail-report.py" "$DIR/tc-wp-prune-backups.py" \
+    "$DIR/tc-wp-backup.py" "$DIR/tc-wp-migrate-backups.py"
+for script in tc-wp-mail-report.py tc-wp-prune-backups.py tc-wp-backup.py tc-wp-migrate-backups.py; do
     [[ -f "/usr/local/sbin/$script" ]] && cp -a -- "/usr/local/sbin/$script" "$SAFE_DIR/"
     install -o root -g root -m 750 "$DIR/$script" "/usr/local/sbin/$script"
 done
