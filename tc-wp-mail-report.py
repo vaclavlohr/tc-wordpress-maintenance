@@ -61,6 +61,7 @@ def backup_report(state, is_test=False):
             "compressed": "Úspěšně komprimováno",
             "already_archived": "Archiv již existuje a byl ověřen",
             "failed": "Komprese selhala; původní adresář byl zachován",
+            "archived_cleanup_failed": "Archiv vznikl, ale následná kontrola nebo odstranění adresáře selhaly",
             "dry_run": "Pouze simulace",
         }.get(compression.get("status"), compression.get("status", "Neznámý"))
         rows.append(("Výsledek komprese", status))
