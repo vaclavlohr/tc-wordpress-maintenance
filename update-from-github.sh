@@ -9,6 +9,7 @@ command -v git >/dev/null || { echo 'ERROR: git is not installed.' >&2; exit 1; 
     exit 1
 }
 git -C "$DIR" pull --ff-only
+echo 'The backup migration is never run automatically; see README.md for --dry-run and migration steps.'
 if [[ $EUID -eq 0 ]]; then
     bash "$DIR/update-server.sh"
 else
