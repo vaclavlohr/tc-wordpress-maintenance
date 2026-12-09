@@ -136,7 +136,7 @@ class MaintenanceTests(unittest.TestCase):
             older = date.today().replace(year=date.today().year - 1)
             (p / f"{older.strftime('%Y%m%d')}-030000-13").mkdir()
             (p / "other-snapshot").mkdir()
-            self.assertEqual(mod.main([tmp]), 0)
+            self.assertEqual(mod.main([tmp, "--lock-file", str(Path(tmp) / ".flock")]), 0)
             candidates = [n for n in p.iterdir() if n.name.startswith(stamp)]
             self.assertEqual(len(candidates), 10)
             self.assertTrue((p / "other-snapshot").exists())
