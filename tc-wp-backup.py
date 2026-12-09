@@ -226,6 +226,9 @@ def archive_snapshot(root, ident, report_path=None, dry_run=False, margin_mib=64
         finally:
             if part.exists():
                 part.unlink()
+        # Revalidate the final name (including symlinks/hardlinks and metadata)
+        # immediately before deleting the original. A failed check keeps source.
+        verify(final, root=root, compare=True)
         report["archive_mib"] = round(final.stat().st_size / MIB, 2)
         report["saved_mib"] = round((source_bytes - disk_bytes(final)) / MIB, 2)
         report["saving_percent"] = round(
@@ -236,7 +239,9 @@ def archive_snapshot(root, ident, report_path=None, dry_run=False, margin_mib=64
         report["status"] = "compressed"
         return report
     except BaseException as exc:
-        report["status"] = "failed"
+        # If final was already committed, the archive is not discarded.
+        # An interrupted directory deletion may have left an incomplete source.
+        report["status"] = "archived_cleanup_failed" if final.is_file() and not final.is_symlink() else "failed"
         report["error"] = "{}: {}".format(type(exc).__name__, exc)
         raise
     finally:
