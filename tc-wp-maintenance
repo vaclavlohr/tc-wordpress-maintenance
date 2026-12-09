@@ -153,7 +153,7 @@ finish() {
             echo 'An incomplete snapshot was retained; pruning was skipped.' >> "$STATE_DIR/backup-warnings.log"
         else
             python3 "$PRUNE_SCRIPT" "$BACKUP_ROOT" \
-                --report "$STATE_DIR/retention-report.json" --protect "$RUN_ID"
+                --report "$STATE_DIR/retention-report.json" --protect "$RUN_ID" --already-locked
             if (( $? != 0 )); then
                 BACKUP_WARNING=1
                 echo 'WARNING: Backup retention failed; no WordPress rollback attempted.'
