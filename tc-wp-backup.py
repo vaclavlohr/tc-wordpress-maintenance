@@ -7,6 +7,7 @@ complete archive. Standalone restore always extracts into an empty staging area.
 """
 import argparse
 import datetime as dt
+import fcntl
 import json
 import os
 import posixpath
@@ -24,6 +25,7 @@ IDENT = re.compile(r"^(\d{8})-(\d{6})-(\d+)$")
 ARCHIVE_ENDING = ".tar.gz"
 TAR_OPTS = ("--acls", "--xattrs", "--xattrs-include=*", "--selinux")
 MIB = 1024 * 1024
+SHARED_LOCK = "/run/lock/tc-wp-maintenance.lock"
 
 
 class BackupError(RuntimeError):
@@ -320,6 +322,8 @@ def cli():
     compress.add_argument("--report")
     compress.add_argument("--dry-run", action="store_true")
     compress.add_argument("--margin-mib", type=int, default=64)
+    compress.add_argument("--already-locked", action="store_true",
+                          help="INTERNAL: caller already holds tc-wp-maintenance.lock")
     verify_cmd = sp.add_parser("verify")
     verify_cmd.add_argument("--archive", required=True)
     verify_cmd.add_argument("--root")
@@ -332,7 +336,18 @@ def cli():
     stats_cmd.add_argument("--root", required=True)
     stats_cmd.add_argument("--report")
     a = p.parse_args()
+    lock_fd = None
     try:
+        # Keep verification and extraction safe from concurrent automatic pruning.
+        if a.action in ("compress", "verify", "verify-all", "restore") and not (
+                a.action == "compress" and a.already_locked):
+            lock_fd = os.open(SHARED_LOCK, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+            try:
+                fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError as exc:
+                raise BackupError("WordPress maintenance/migration is currently running") from exc
+        if a.action in ("compress", "restore") and os.geteuid() != 0:
+            raise BackupError("Use root for compression/restore to preserve owners, ACLs and SELinux")
         if a.action == "compress":
             result = archive_snapshot(a.root, a.snapshot, a.report, a.dry_run, a.margin_mib)
             print(json.dumps(result, ensure_ascii=False))
@@ -360,6 +375,9 @@ def cli():
     except (BackupError, OSError, subprocess.CalledProcessError, tarfile.TarError) as exc:
         print("ERROR: {}".format(exc), file=sys.stderr)
         return 2
+    finally:
+        if lock_fd is not None:
+            os.close(lock_fd)
     return 0
 
 
