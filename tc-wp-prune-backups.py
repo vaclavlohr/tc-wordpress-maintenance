@@ -9,6 +9,8 @@ import argparse
 import calendar
 import fcntl
 import os
+import subprocess
+import tarfile
 import datetime as dt
 import json
 import re
@@ -49,6 +51,13 @@ def candidates(root):
         mode = item.lstat().st_mode
         if not (stat.S_ISREG(mode) if is_archive else stat.S_ISDIR(mode)):
             continue
+        if not is_archive:
+            # Do not treat an unrelated timestamp-like directory as a backup.
+            sql = item / "wordpress.sql"
+            files = item / "files"
+            if (sql.is_symlink() or files.is_symlink() or not sql.is_file()
+                    or not files.is_dir() or sql.stat().st_size == 0):
+                continue
         row = result.setdefault(key, {"created": created, "directory": None, "archive": None})
         row["archive" if is_archive else "directory"] = item
     return result
@@ -71,6 +80,15 @@ def prune(root, dry_run=False, today=None, protect=None):
             for path in (row["archive"], row["directory"]):
                 if path is None:
                     continue
+                # A timestamp-like name alone is not evidence that an archive
+                # is ours. Verify the complete archive before deletion.
+                if path.suffixes[-2:] == [".tar", ".gz"]:
+                    from importlib.util import module_from_spec, spec_from_file_location
+                    spec = spec_from_file_location("tc_wp_backup_verify",
+                        Path(__file__).with_name("tc-wp-backup.py"))
+                    archiver = module_from_spec(spec)
+                    spec.loader.exec_module(archiver)
+                    archiver.verify(path)
                 print("Backup retention: {} {}".format("would remove" if dry_run else "remove", path))
                 if not dry_run:
                     if path.is_symlink():
@@ -121,7 +139,7 @@ def main(argv=None):
         atomic_report(args.report, result)
         print("Backup retention: retained={} removed={} (max {}, not older than {})".format(
             result["retained"], result["removed"], LIMIT, result["cutoff"]))
-    except (ValueError, OSError) as exc:
+    except (ValueError, OSError, subprocess.CalledProcessError, tarfile.TarError) as exc:
         print("ERROR: Backup retention failed: {}".format(exc), file=sys.stderr)
         return 2
     finally:
