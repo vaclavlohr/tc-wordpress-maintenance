@@ -29,8 +29,8 @@ for file in /usr/local/sbin/tc-wp-maintenance \
 done
 # Python helper scripts are part of the same deployment and do not contain secrets.
 python3 -m py_compile "$DIR/tc-wp-mail-report.py" "$DIR/tc-wp-prune-backups.py" \
-    "$DIR/tc-wp-backup.py" "$DIR/tc-wp-migrate-backups.py" "$DIR/tc-wp-core-policy.py"
-for script in tc-wp-mail-report.py tc-wp-prune-backups.py tc-wp-backup.py tc-wp-migrate-backups.py tc-wp-core-policy.py; do
+    "$DIR/tc-wp-backup.py" "$DIR/tc-wp-migrate-backups.py" "$DIR/tc-wp-core-policy.py" "$DIR/tc-wp-login-url.py"
+for script in tc-wp-mail-report.py tc-wp-prune-backups.py tc-wp-backup.py tc-wp-migrate-backups.py tc-wp-core-policy.py tc-wp-login-url.py; do
     [[ -f "/usr/local/sbin/$script" ]] && cp -a -- "/usr/local/sbin/$script" "$SAFE_DIR/"
     install -o root -g root -m 750 "$DIR/$script" "/usr/local/sbin/$script"
 done
