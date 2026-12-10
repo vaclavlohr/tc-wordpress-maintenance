@@ -9,6 +9,7 @@ import sys
 from datetime import datetime
 from email.message import EmailMessage
 from pathlib import Path
+from urllib.parse import urlsplit
 
 TO = ("tc@pef.czu.cz", "lohr@pef.czu.cz")
 SENDER = "TC WordPress <tc-wp-updates@tc.pef.czu.cz>"
@@ -35,6 +36,26 @@ def objects(path):
 
 def esc(x):
     return html.escape(str(x), quote=True)
+
+
+def report_login_url(state):
+    """Read only the private runtime URL; never guess /wp-admin."""
+    raw = file_text(state / "admin-login-url").strip()
+    if not raw:
+        return ""
+    try:
+        parts = urlsplit(raw)
+        if (parts.scheme != "https" or parts.hostname != HOST or
+                parts.username is not None or parts.password is not None or
+                parts.port not in (None, 443) or parts.fragment or
+                parts.path.rstrip("/") in ("", "/wp-admin", "/wp-login.php",
+                                            "/wp/wp-login.php") and not parts.query):
+            return ""
+        if any(ord(c) < 33 or ord(c) == 127 for c in raw):
+            return ""
+        return raw
+    except ValueError:
+        return ""
 
 
 def read_dict(path):
@@ -295,8 +316,13 @@ def main():
             notes += "<p style='color:#b91c1c;'><strong>Příčina:</strong> {}</p>".format(esc(error_lines[-1][:500]))
         elif log_lines:
             notes += "<p style='color:#b91c1c;'><strong>Poslední výpis:</strong> {}</p>".format(esc(log_lines[-1][:500]))
+    login = report_login_url(state)
     stamp = a.end or datetime.now().astimezone().isoformat(timespec="minutes")
     meta = "<strong>Web:</strong> {}<br><strong>Dokončeno:</strong> {}".format(esc(HOST), esc(stamp))
+    if login:
+        meta += ("<br><strong>Přihlášení do administrace:</strong> "
+                 "<a href='{}' style='color:#2563eb;text-decoration:underline;'>"
+                 "Otevřít přihlašovací stránku WordPressu</a>").format(esc(login))
     if not a.mail_test:
         meta += "<br><strong>Výsledek:</strong> {}<br><strong>Záloha:</strong> {}<br><strong>Log:</strong> {}".format(
             esc(outcome), esc(a.backup or "nevytvářena"), esc(a.log)
