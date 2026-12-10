@@ -104,7 +104,8 @@ def resolve(config=CONFIG_PATH):
         if config.is_symlink() or not config.is_file():
             return None
         try:
-            if config.stat().st_mode & 0o077:
+            info = config.stat()
+            if info.st_uid != 0 or info.st_mode & 0o077:
                 return None
             url = config.read_text(encoding="utf-8").strip()
         except (OSError, UnicodeError):
