@@ -215,8 +215,14 @@ def main():
     if not a.mail_test:
         cb = file_text(state / "core-before").strip()
         ca = file_text(state / "core-after").strip()
-        if cb and ca and cb != ca:
+        core_target = file_text(state / "core-target").strip()
+        if check and cb and core_target and cb != core_target:
+            rows.insert(0, ("Jádro WordPressu", "WordPress", cb, core_target))
+        elif cb and ca and cb != ca:
             rows.insert(0, ("Jádro WordPressu", "WordPress", cb, ca))
+        major_core_upgrade = (not check and a.result == 0 and cb and ca and
+                              ".".join(cb.split(".")[:2]) !=
+                              ".".join(ca.split(".")[:2]))
         if check and a.pending and not rows:
             introduction += " K dispozici mohou být nové překlady nebo aktualizace jádra."
     pretty = {"plugins": "Plugin", "themes": "Šablona", "Jádro WordPressu": "Jádro"}
@@ -265,6 +271,11 @@ def main():
     backup_html, backup_plain = backup_report(state, is_test=a.mail_test)
     changes += backup_html
     notes = ""
+    if not a.mail_test and major_core_upgrade:
+        notes += ("<p style='background:#fff7ed;padding:14px;border-left:4px solid #d97706;'>"
+                  "<strong>Nová řada WordPressu:</strong> Po automatické aktualizaci "
+                  "ověřte také editor článků, nahrávání médií, přihlášení včetně 2FA "
+                  "a funkčnost důležitých pluginů.</p>")
     if a.sensitive:
         notes += ("<p style='background:#fff7ed;padding:14px;border-left:4px solid #d97706;'>"
                   "<strong>Po aktualizaci Wordfence nebo SoSeRe:</strong> "
