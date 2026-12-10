@@ -19,6 +19,7 @@ PRUNE_SCRIPT=/usr/local/sbin/tc-wp-prune-backups.py
 BACKUP_TOOL=/usr/local/sbin/tc-wp-backup.py
 CORE_UPDATER=/usr/local/sbin/tc-wp-core-updater
 CORE_POLICY=/usr/local/sbin/tc-wp-core-policy.py
+LOGIN_RESOLVER=/usr/local/sbin/tc-wp-login-url.py
 RUN_ID="$(date +%Y%m%d-%H%M%S)-$$"
 SNAP="$BACKUP_ROOT/$RUN_ID"
 LOG="/var/log/tc-wp-maintenance-$RUN_ID.log"
@@ -43,13 +44,20 @@ STATE_DIR=''
 }
 
 if [[ "$MODE" == '--mail-test' ]]; then
-    python3 "$MAIL_REPORT" --mail-test
+    TEST_STATE="$(mktemp -d /run/tc-wp-maintenance.XXXXXXXX)"
+    trap 'rm -rf -- "$TEST_STATE"' EXIT
+    # The protected URL exists in a root-only runtime file, never in the log.
+    python3 "$LOGIN_RESOLVER" --output "$TEST_STATE/admin-login-url" >/dev/null 2>&1 || true
+    python3 "$MAIL_REPORT" --mail-test --state "$TEST_STATE"
     echo 'Test report submitted to sendmail.'
     exit 0
 fi
 STATE_DIR="$(mktemp -d /run/tc-wp-maintenance.XXXXXXXX)"
 send_report() {
     local code="$1" backup=''
+    # Keep the protected login URL out of the public repository, command-line
+    # arguments to sendmail, and persistent maintenance logs.
+    python3 "$LOGIN_RESOLVER" --output "$STATE_DIR/admin-login-url" >/dev/null 2>&1 || true
     if [[ -f "$SNAP.tar.gz" ]]; then
         backup="$SNAP.tar.gz"
     elif (( SNAP_READY == 1 )); then
@@ -205,7 +213,7 @@ trap 'exit 143' TERM
 exec 9>/run/lock/tc-wp-maintenance.lock
 flock -n 9 || { echo 'ERROR: Another maintenance run is active.'; exit 9; }
 
-for tool in /usr/local/bin/wp /usr/bin/rsync /usr/bin/curl /usr/bin/flock "$CORE_UPDATER" "$CORE_POLICY" "$MAIL_REPORT" "$PRUNE_SCRIPT" "$BACKUP_TOOL"; do
+for tool in /usr/local/bin/wp /usr/bin/rsync /usr/bin/curl /usr/bin/flock "$CORE_UPDATER" "$CORE_POLICY" "$LOGIN_RESOLVER" "$MAIL_REPORT" "$PRUNE_SCRIPT" "$BACKUP_TOOL"; do
     [[ -x "$tool" ]] || { echo "ERROR: Missing executable: $tool"; exit 2; }
 done
 [[ -x "$SENDMAIL" ]] || { echo "ERROR: Missing mail transport: $SENDMAIL"; exit 2; }
