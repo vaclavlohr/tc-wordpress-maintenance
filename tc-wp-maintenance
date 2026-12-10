@@ -18,6 +18,7 @@ MAIL_REPORT=/usr/local/sbin/tc-wp-mail-report.py
 PRUNE_SCRIPT=/usr/local/sbin/tc-wp-prune-backups.py
 BACKUP_TOOL=/usr/local/sbin/tc-wp-backup.py
 CORE_UPDATER=/usr/local/sbin/tc-wp-core-updater
+CORE_POLICY=/usr/local/sbin/tc-wp-core-policy.py
 RUN_ID="$(date +%Y%m%d-%H%M%S)-$$"
 SNAP="$BACKUP_ROOT/$RUN_ID"
 LOG="/var/log/tc-wp-maintenance-$RUN_ID.log"
@@ -32,6 +33,7 @@ PENDING_UPDATES=0
 CHANGES_APPLIED=0
 TRANSLATIONS_UPDATED=0
 BACKUP_WARNING=0
+CORE_TARGET=''
 START_TS="$(date -Is)"
 STATE_DIR=''
 
@@ -203,7 +205,7 @@ trap 'exit 143' TERM
 exec 9>/run/lock/tc-wp-maintenance.lock
 flock -n 9 || { echo 'ERROR: Another maintenance run is active.'; exit 9; }
 
-for tool in /usr/local/bin/wp /usr/bin/rsync /usr/bin/curl /usr/bin/flock "$CORE_UPDATER" "$MAIL_REPORT" "$PRUNE_SCRIPT" "$BACKUP_TOOL"; do
+for tool in /usr/local/bin/wp /usr/bin/rsync /usr/bin/curl /usr/bin/flock "$CORE_UPDATER" "$CORE_POLICY" "$MAIL_REPORT" "$PRUNE_SCRIPT" "$BACKUP_TOOL"; do
     [[ -x "$tool" ]] || { echo "ERROR: Missing executable: $tool"; exit 2; }
 done
 [[ -x "$SENDMAIL" ]] || { echo "ERROR: Missing mail transport: $SENDMAIL"; exit 2; }
@@ -241,12 +243,23 @@ wp core version > "$STATE_DIR/core-before"
 wp plugin list --fields=name,version,update,update_version --format=json > "$STATE_DIR/plugins-before.json"
 wp theme list --fields=name,version,update,update_version --format=json > "$STATE_DIR/themes-before.json"
 
-echo '=== Core minor updates ==='
-CORE_COUNT="$(wp core check-update --minor --format=count)" || exit 1
+echo '=== Core stable updates (including future major releases) ==='
+# The old --minor flag hid 7.2 when 7.1.5 was installed.
+# Discover official WP-CLI candidates, then select the highest stable release.
+CORE_COUNT="$(wp core check-update --format=count)" || exit 1
 [[ "$CORE_COUNT" =~ ^[0-9]+$ ]] || { echo "ERROR: Invalid core update count: $CORE_COUNT"; exit 1; }
 if (( CORE_COUNT > 0 )); then
-    PENDING_UPDATES=1
-    echo "Available minor core updates: $CORE_COUNT"
+    wp core check-update --format=json > "$STATE_DIR/core-updates.json" || exit 1
+    CORE_TARGET="$(python3 "$CORE_POLICY" \
+        --installed "$(cat "$STATE_DIR/core-before")" \
+        --updates-json "$STATE_DIR/core-updates.json")" || exit 1
+    if [[ -n "$CORE_TARGET" ]]; then
+        printf '%s\n' "$CORE_TARGET" > "$STATE_DIR/core-target"
+        PENDING_UPDATES=1
+        echo "Latest stable WordPress core: $(cat "$STATE_DIR/core-before") -> $CORE_TARGET"
+    else
+        echo "No supported stable core updates among $CORE_COUNT candidates (prereleases excluded)."
+    fi
 else
     echo 'WordPress core is up to date.'
 fi
@@ -336,8 +349,36 @@ SNAP_READY=1
 
 echo '=== Run updates ==='
 MUTATING=1
-# The established core updater has its own checksum and backup checks.
-"$CORE_UPDATER" --run
+# Keep the existing minor updater for patch releases. For a new release
+# series (7.1.x -> 7.2) WP-CLI handles the upgrade within our existing
+# verified backup / rollback transaction.
+CORE_BEFORE="$(cat "$STATE_DIR/core-before")"
+CORE_BEFORE_BRANCH="$(awk -F. '{print $1 "." $2}' <<< "$CORE_BEFORE")"
+CORE_TARGET_BRANCH="$(awk -F. '{print $1 "." $2}' <<< "$CORE_TARGET")"
+if [[ -n "$CORE_TARGET" && "$CORE_BEFORE_BRANCH" != "$CORE_TARGET_BRANCH" ]]; then
+    echo "Major WordPress release detected ($CORE_BEFORE -> $CORE_TARGET)."
+    echo 'Using WP-CLI directly; preserving the outer full snapshot and rollback.'
+else
+    "$CORE_UPDATER" --run
+fi
+if [[ -n "$CORE_TARGET" ]]; then
+    CORE_NOW="$(wp core version)" || exit 1
+    if [[ "$CORE_NOW" != "$CORE_TARGET" ]]; then
+        echo "Updating WordPress core: $CORE_NOW -> $CORE_TARGET"
+        # --version explicitly selects the official stable candidate. Never
+        # use --force, --minor, --insecure or prerelease parameters.
+        wp core update --version="$CORE_TARGET"
+    fi
+    CORE_NOW="$(wp core version)" || exit 1
+    [[ "$CORE_NOW" == "$CORE_TARGET" ]] || {
+        echo "ERROR: WordPress core version mismatch (expected $CORE_TARGET, found $CORE_NOW)."
+        exit 1
+    }
+    # Major releases may require a DB schema migration, included in the
+    # already captured tc_wp_ SQL snapshot for rollback.
+    echo '=== Update WordPress database schema ==='
+    wp core update-db
+fi
 wp plugin update --all --exclude="$PLUGIN_EXCLUDE"
 # Compare versions for sensitive plugins. A pending update alone is not evidence of change.
 for plugin in $AUTH_SENSITIVE_PLUGINS; do
