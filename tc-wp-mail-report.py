@@ -48,8 +48,10 @@ def report_login_url(state):
         if (parts.scheme != "https" or parts.hostname != HOST or
                 parts.username is not None or parts.password is not None or
                 parts.port not in (None, 443) or parts.fragment or
-                parts.path.rstrip("/") in ("", "/wp-admin", "/wp-login.php",
-                                            "/wp/wp-login.php") and not parts.query):
+                parts.path.rstrip("/") in ("/wp-admin", "/wp-login.php",
+                                            "/wp/wp-login.php") or
+                parts.path.startswith("/wp-admin/") or
+                (parts.path in ("", "/") and not parts.query)):
             return ""
         if any(ord(c) < 33 or ord(c) == 127 for c in raw):
             return ""
@@ -371,6 +373,8 @@ Automatická zpráva správce webu Testovacího centra PEF.</div></div></body></
         title, introduction, plain_rows, translation_details, HOST, outcome, stamp,
         a.backup or "nevytvářena", a.log
     )
+    if login:
+        plain += "\nPřihlášení do administrace WordPressu: {}\n".format(login)
     plain += "\n" + backup_plain
     if a.sensitive:
         plain += "\nOVĚŘIT: přihlášení s 2FA a personalizaci SoSeRe.\n"
