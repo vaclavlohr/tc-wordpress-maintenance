@@ -11,6 +11,7 @@ E-mail se odesílá **jen při skutečně provedené aktualizaci, při nalezení
 ## Soubory
 
 - `tc-wp-maintenance` – hlavní aktualizační nástroj, zálohy, kontroly, rollback a pošta.
+- `tc-wp-login-url.py` – dohledá chráněnou přihlašovací adresu z nastavení aktivního pluginu WPS Hide Login nebo z místního souboru, který není v GitHubu.
 - `tc-wp-mail-report.py` – lidsky čitelná HTML a textová verze reportu (změněné verze, překlady, výsledek, upozornění 2FA).
 - `tc-wp-prune-backups.py` – retence **nejvýše 10 unikátních snapshotů a šest kalendářních měsíců**, podporuje adresáře i `.tar.gz` (dvojice se počítá pouze jednou).
 - `tc-wp-backup.py` – ověřená komprese `.tar.gz`, kontrola integrity, obnova do nového stagingu a statistika obsazení disku.
@@ -127,3 +128,42 @@ sudo /usr/local/sbin/tc-wp-maintenance --check
 # Chceš-li aktualizovat okamžitě v servisním okně:
 # sudo /usr/local/sbin/tc-wp-maintenance --run
 ```
+
+## Odkaz na zabezpečené přihlášení v e-mailovém reportu (1.5.1)
+
+HTML report nově zobrazuje klikatelný odkaz **„Otevřít přihlašovací stránku WordPressu“** a textová verze úplnou adresu. Odkaz se zobrazí ve zprávách o dostupných aktualizacích, provedených aktualizacích, chybách i při `--mail-test`.
+
+**Skrytou URL nikdy neukládáme do veřejného GitHub repozitáře.** Získává se v okamžiku odeslání e-mailu a uchovává se jen ve zvláštním dočasném souboru s oprávněním `0600` pod `/run/tc-wp-maintenance.*`, který skript po odeslání smaže. URL se nevypisuje do provozních logů ani příkazové řádky procesu.
+
+### Automatická detekce (WPS Hide Login)
+
+Je-li aktivní plugin `wps-hide-login`, skript prostřednictvím WP-CLI přečte možnost `whl_page`, webovou adresu `home` a nastavení trvalých odkazů. Ze správného `home_url()` sestaví přihlašovací adresu (se standardními permalinky jako `https://tc.pef.czu.cz/<slug>/`; bez nich ve formě `https://tc.pef.czu.cz/?<slug>`). Skutečný slug se **nikde veřejně neuvádí**.
+
+Tato detekce probíhá pouze pro **aktivní** WPS Hide Login; zbylá data dříve vypnutého pluginu nejsou důvodem k zobrazení odkazu. Není-li nastavení bezpečně dostupné, skript odkaz nevymýšlí. Zejména **nikdy nenabízí nefunkční `/wp-admin` nebo `/wp-login.php`**.
+
+### Jiný plugin / vlastní přihlašovací adresa
+
+Používáš-li jiné řešení, nastav jednorázově URL soukromě na serveru. Tento soubor má před automatickou detekcí přednost:
+
+```bash
+sudo install -d -o root -g root -m 700 /etc/tc-wp-maintenance
+sudo touch /etc/tc-wp-maintenance/login-url
+sudo chown root:root /etc/tc-wp-maintenance/login-url
+sudo chmod 600 /etc/tc-wp-maintenance/login-url
+sudoedit /etc/tc-wp-maintenance/login-url
+```
+
+V editoru uveď **jediný řádek**, úplnou URL ve tvaru `https://tc.pef.czu.cz/<skutečná-tajná-cesta>/`. Nedávej ji do shellové historie, GitHubu, veřejných issues ani do konfigurace systemd timeru. Soubor musí vlastnit `root` a musí být přístupný pouze vlastníkovi (`0600`), jinak skript záměrně žádný odkaz nevygeneruje.
+
+**Otestování a nasazení:**
+
+```bash
+cd /home/lohr/tc-wordpress-maintenance
+git pull --ff-only
+sudo bash update-server.sh
+sudo /usr/local/sbin/tc-wp-maintenance --mail-test
+```
+
+`--mail-test` pošle testovací report, v němž můžeš funkčnost odkazu ihned ověřit. Pokud se odkaz nezobrazuje, zkontroluj, zda je aktivní WPS Hide Login nebo je správně nastaven soukromý soubor. V případě neznámé nebo nevalidní adresy report zůstává funkční, pouze odkaz vynechá.
+
+**Bezpečnost:** Skrytá URL nenahrazuje autentizaci; nadále je nezbytné zachovat Wordfence, 2FA a další ochranná opatření. Odkaz se předává pouze dosavadním příjemcům reportu (`tc@pef.czu.cz` a `lohr@pef.czu.cz`); případné přeposílání e-mailu může adresu zpřístupnit další osobě.
