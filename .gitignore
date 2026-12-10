@@ -8,3 +8,6 @@
 wp-config.php
 backups/
 logs/
+
+__pycache__/
+*.py[cod]
