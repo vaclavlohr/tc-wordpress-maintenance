@@ -41,8 +41,9 @@ def valid_url(value):
             and parts.password is None
             and parts.port in (None, 443)
             and not parts.fragment
-            and parts.path not in ("", "/", "/wp-admin", "/wp-admin/",
-                                   "/wp-login.php", "/wp/wp-login.php")
+            and (parts.path not in ("", "/") or bool(parts.query))
+            and parts.path.rstrip("/") not in ("/wp-admin", "/wp-login.php",
+                                               "/wp/wp-login.php")
             and not parts.path.startswith("/wp-admin/")
         )
     except ValueError:
