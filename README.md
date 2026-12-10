@@ -105,3 +105,25 @@ Retence pracuje s oběma formáty záloh a se shodně pojmenovanými kopiemi jak
 **Úplný provozní postup** včetně nasazení z Gitu, kontrol, simulace i skutečné migrace, ověření všech archivů a bezpečné obnovy: [BACKUP_OPERATIONS.md](BACKUP_OPERATIONS.md).
 
 **Důležité:** Produkční server se z GitHubu sám nemění. Migraci existujících záloh je nutné spustit ručně; instalátor ani plánovač ji automaticky nespouštějí. Před nasazením zachovejte nezávislou zálohu mimo tento svazek.
+
+## Novinka 1.5.0 – automatické aktualizace nových řad WordPressu
+
+Od této verze denní automatická údržba kontroluje **všechny stabilní aktualizace jádra**, nejen opravy aktuální řady. Při nabídce oficiálního vydání 7.2 a současné instalaci 7.1.5 tedy provede přechod na **7.2**; stejný princip se uplatní pro další řady.
+
+- `wp core check-update --format=count/json` bez přepínače `--minor` zjistí dostupná vydání. Pomocný soubor `tc-wp-core-policy.py` vybere nejvyšší **stabilní verzi vyšší než instalovaná** a požaduje instalační balíček z `https://downloads.wordpress.org`. Beta, RC, nightly, neznámé nebo neoficiální balíčky se ignorují.
+- Novou hlavní řadu provede `wp core update --version=<cílová_verze>` a `wp core update-db` v již existující transakci s ověřeným snapshotem souborů a databáze. Pro opravy v rámci stejné řady zůstává zachován stávající externí `tc-wp-core-updater`, jehož implementace není v tomto repozitáři.
+- Před zahájením změn se stále kontroluje dostupnost webu, přihlášení, REST API, počet administrátorů a seznam aktivních pluginů. Po aktualizaci se ověřují kontrolní součty jádra, DB a HTTP odpovědi. Při zjištěném selhání se automaticky obnoví dosavadní rozsah souborů a databázových tabulek `tc_wp_`.
+- E-mail z režimu `--check` nově zobrazuje i nabídku `WordPress 7.1.5 → 7.2`, nejen aktualizace pluginů a šablon. E-mail po nové hlavní řadě připomene ruční ověření editoru, mediální knihovny, přihlášení s 2FA a hlavních pluginů.
+- **Provozní omezení:** automatické smoke testy nevylučují všechny aplikační nekompatibility. Doporučuje se nejprve ověřit novou řadu WordPressu na testovacím prostředí. Tato změna neaktualizuje WordPress ani nenastavuje timer při samotném nasazení skriptů.
+
+Nasazení nové verze pouze ze serveru (po testech v GitHub Actions):
+
+```bash
+cd /home/lohr/tc-wordpress-maintenance
+git pull --ff-only
+sudo bash update-server.sh
+sudo /usr/local/sbin/tc-wp-maintenance --check
+# Samotné automatické aktualizace spustí dosavadní systemd timer.
+# Chceš-li aktualizovat okamžitě v servisním okně:
+# sudo /usr/local/sbin/tc-wp-maintenance --run
+```
